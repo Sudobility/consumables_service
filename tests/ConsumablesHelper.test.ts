@@ -54,7 +54,16 @@ function createMockDb() {
   const chainable: any = {};
 
   // Non-terminal methods: always return chainable synchronously
-  for (const method of ["select", "from", "insert", "update", "set", "orderBy", "limit"]) {
+  for (const method of [
+    "select",
+    "from",
+    "insert",
+    "update",
+    "set",
+    "orderBy",
+    "limit",
+    "onConflictDoNothing",
+  ]) {
     chainable[method] = vi.fn().mockReturnValue(chainable);
   }
 
@@ -110,8 +119,7 @@ describe("ConsumablesHelper", () => {
     it("should create balance with free credits on first access", async () => {
       // select().from().where() — user not found
       db._enqueueWhere([]);
-      // insert().values() — balance insert
-      db._enqueueValues(undefined);
+      db._enqueueReturning([{ balance: 3, initial_credits: 3 }]);
       // insert().values() — free credits purchase insert
       db._enqueueValues(undefined);
 
@@ -122,6 +130,18 @@ describe("ConsumablesHelper", () => {
         initial_credits: 3,
       });
       expect(db.insert).toHaveBeenCalled();
+    });
+
+    it("does not issue a second signup grant when a concurrent insert won", async () => {
+      db._enqueueWhere([]);
+      db._enqueueReturning([]);
+      db._enqueueWhere([{ balance: 3, initial_credits: 3 }]);
+
+      expect(await helper.getBalance("user123")).toEqual({
+        balance: 3,
+        initial_credits: 3,
+      });
+      expect(db.insert).toHaveBeenCalledTimes(1);
     });
 
     it("should return existing balance", async () => {
@@ -143,8 +163,7 @@ describe("ConsumablesHelper", () => {
       });
       // select().from().where() — user not found
       db._enqueueWhere([]);
-      // insert().values() — balance insert
-      db._enqueueValues(undefined);
+      db._enqueueReturning([{ balance: 0, initial_credits: 0 }]);
 
       const result = await noFreeHelper.getBalance("user123");
 
@@ -222,14 +241,14 @@ describe("ConsumablesHelper", () => {
         helper.recordPurchase("user123", {
           credits: 0,
           source: "web",
-        }),
+        })
       ).rejects.toThrow("credits must be a positive integer");
 
       await expect(
         helper.recordPurchase("user123", {
           credits: -5,
           source: "web",
-        }),
+        })
       ).rejects.toThrow("credits must be a positive integer");
     });
 
@@ -238,7 +257,7 @@ describe("ConsumablesHelper", () => {
         helper.recordPurchase("user123", {
           credits: 2.5,
           source: "web",
-        }),
+        })
       ).rejects.toThrow("credits must be a positive integer");
     });
 
@@ -247,7 +266,7 @@ describe("ConsumablesHelper", () => {
         helper.recordPurchase("user123", {
           credits: 10,
           source: "invalid" as any,
-        }),
+        })
       ).rejects.toThrow("source must be one of: web, apple, google, free");
     });
 
@@ -292,7 +311,6 @@ describe("ConsumablesHelper", () => {
       expect(db.update).toHaveBeenCalled();
       expect(db.insert).toHaveBeenCalled();
     });
-
 
     // ---- variable amounts -------------------------------------------------
     //
@@ -353,9 +371,15 @@ describe("ConsumablesHelper", () => {
 
     it("refuses a non-positive amount rather than crediting the user", async () => {
       // A negative `credits` would flip the decrement into a grant.
-      await expect(helper.recordUsage("user123", { credits: 0 })).rejects.toThrow();
-      await expect(helper.recordUsage("user123", { credits: -5 })).rejects.toThrow();
-      await expect(helper.recordUsage("user123", { credits: 1.5 })).rejects.toThrow();
+      await expect(
+        helper.recordUsage("user123", { credits: 0 })
+      ).rejects.toThrow();
+      await expect(
+        helper.recordUsage("user123", { credits: -5 })
+      ).rejects.toThrow();
+      await expect(
+        helper.recordUsage("user123", { credits: 1.5 })
+      ).rejects.toThrow();
     });
 
     it("should fail gracefully when balance is 0", async () => {
@@ -388,7 +412,7 @@ describe("ConsumablesHelper", () => {
         "web",
         "credits_25",
         2000,
-        "USD",
+        "USD"
       );
 
       expect(result.alreadyProcessed).toBe(true);
@@ -419,7 +443,7 @@ describe("ConsumablesHelper", () => {
         "web",
         "credits_25",
         2000,
-        "USD",
+        "USD"
       );
 
       expect(result.alreadyProcessed).toBe(false);

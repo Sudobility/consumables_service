@@ -74,24 +74,41 @@ export class ConsumablesHelper {
       };
     }
 
-    // First access — create with free credits
-    const freeCredits = this.config.initialFreeCredits;
-    await this.db.insert(consumableBalances).values({
-      user_id: userId,
-      balance: freeCredits,
-      initial_credits: freeCredits,
+    // The webhook and authenticated confirmation can both reach a new
+    // account. The balance and its signup audit row need one winner.
+    return this.db.transaction(async tx => {
+      const freeCredits = this.config.initialFreeCredits;
+      const [created] = await tx
+        .insert(consumableBalances)
+        .values({
+          user_id: userId,
+          balance: freeCredits,
+          initial_credits: freeCredits,
+        })
+        .onConflictDoNothing({ target: consumableBalances.user_id })
+        .returning();
+      if (!created) {
+        const [current] = await tx
+          .select()
+          .from(consumableBalances)
+          .where(eq(consumableBalances.user_id, userId));
+        return {
+          balance: current.balance,
+          initial_credits: current.initial_credits,
+        };
+      }
+      if (freeCredits > 0) {
+        await tx.insert(this.tables.consumablePurchases).values({
+          user_id: userId,
+          credits: freeCredits,
+          source: "free" as ConsumableSource,
+        });
+      }
+      return {
+        balance: created.balance,
+        initial_credits: created.initial_credits,
+      };
     });
-
-    // Record the free credits as a purchase audit entry
-    if (freeCredits > 0) {
-      await this.db.insert(this.tables.consumablePurchases).values({
-        user_id: userId,
-        credits: freeCredits,
-        source: "free" as ConsumableSource,
-      });
-    }
-
-    return { balance: freeCredits, initial_credits: freeCredits };
   }
 
   /**

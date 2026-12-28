@@ -23,6 +23,7 @@ export interface RevenueCatOfferings {
 
 export interface RevenueCatNonSubscriptionPurchase {
   id: string;
+  store_transaction_id?: string | number | null;
   is_sandbox: boolean;
   purchase_date: string;
   store: string;
@@ -37,6 +38,7 @@ export interface RevenueCatCustomerInfo {
 export interface RevenueCatPurchase {
   product_id: string;
   transaction_id: string;
+  revenuecat_id?: string;
   store: string;
   purchased_at: string;
   is_sandbox: boolean;
@@ -88,11 +90,16 @@ export class RevenueCatClient {
     const url = `${this.baseUrl}/subscribers/${encodeURIComponent(appUserId)}`;
     const info = await this.request<RevenueCatCustomerInfo>(url);
     const transactions = info.subscriber?.non_subscriptions?.[productId] ?? [];
-    const purchase = transactions.find(item => item.id === transactionId);
+    const purchase = transactions.find(
+      item =>
+        item.id === transactionId ||
+        String(item.store_transaction_id ?? "") === transactionId
+    );
     if (!purchase) return null;
     return {
       product_id: productId,
-      transaction_id: purchase.id,
+      transaction_id: String(purchase.store_transaction_id ?? purchase.id),
+      revenuecat_id: purchase.id,
       store: purchase.store,
       purchased_at: purchase.purchase_date,
       is_sandbox: purchase.is_sandbox,
